@@ -1,5 +1,5 @@
 import { colorScheme, host, nativeModule, setTheme } from "nsh";
-import { Scrollbar } from "nsh/base";
+import { Scrollbar, type ScrollbarTheme } from "nsh/base";
 import catppuccin from "../themes/catppuccin.json";
 import claude from "../themes/claude.json";
 import ocean from "../themes/ocean.json";
@@ -124,6 +124,13 @@ export function makeTheme(prefs: Preferences): Theme {
   };
 }
 
+const verticalScrollbar = {
+  class: "absolute inset-y-0 right-0 w-4 items-end p-1",
+  thumbClass: "w-1.5 rounded-full bg-muted-foreground opacity-60 hover:w-2 hover:opacity-100",
+};
+
+export const visibleVerticalScrollbar: ScrollbarTheme = { mode: "always", vertical: verticalScrollbar };
+
 export function applyNativeTheme(theme: Theme, paletteName: string) {
   const { cssVars } = presets[paletteFor(paletteName)];
   setTheme({ cssVars: {
@@ -137,10 +144,7 @@ export function applyNativeTheme(theme: Theme, paletteName: string) {
   } });
   Scrollbar.setTheme({
     mode: "hover",
-    vertical: {
-      class: "absolute inset-y-0 right-0 w-4 items-end p-1",
-      thumbClass: "w-1.5 rounded-full bg-muted-foreground opacity-60 hover:w-2 hover:opacity-100",
-    },
+    vertical: verticalScrollbar,
     horizontal: {
       class: "absolute inset-x-0 bottom-0 h-4 items-end p-1",
       thumbClass: "h-1.5 rounded-full bg-muted-foreground opacity-60 hover:h-2 hover:opacity-100",

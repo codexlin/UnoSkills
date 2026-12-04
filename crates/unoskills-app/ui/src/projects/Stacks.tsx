@@ -7,9 +7,9 @@ import { load, operation } from "./state";
 import { StackDeploy } from "./deploy";
 import { StackEditor, StackImport } from "./editor";
 import { InstallReport } from "./reports";
-import { request, stackRef, type InstallResult, type Stack, type StackSource } from "./host";
+import { request, stackRef, type InstallResult, type Stack, type StackShareRef, type StackSource } from "./host";
 import { stackMemberRows } from "./members";
-import { installCounts, stackSize, strings } from "./strings";
+import { installCounts, localSkillShareNotice, stackSize, strings } from "./strings";
 
 const sourceFilters = ["all", "Featured", "Community"] as const;
 type SourceFilter = typeof sourceFilters[number];
@@ -307,26 +307,40 @@ function StackDetail(props: {
     });
   }
 
+  async function confirmSharing(ref: StackShareRef, action: string, description?: string) {
+    const local = await request("stack.local_sources", ref);
+    if (!screen.active || ref.previous !== props.stack) return false;
+    const notice = local.length > 0 ? localSkillShareNotice(screen.locale, local) : "";
+    const message = [description, notice].filter(Boolean).join("\n\n");
+    if (!message) return true;
+    return await confirm(screen, action, action, message) && screen.active && ref.previous === props.stack;
+  }
+
   function exportToml() {
     const stack = props.stack;
+    const ref = { ...stackRef(stack), previous: stack };
     return op.run(async () => {
+      if (!await confirmSharing(ref, t().export)) return false;
       const path = await request("dialog.save", { title: t().export, name: `${stack.id.replace(/[^\p{L}\p{N}_.-]/gu, "-")}.unoskills-stack.toml`, extensions: ["toml"] });
       if (!path) return false;
-      await request("stack.export", { ...stackRef(stack), path });
+      await request("stack.export", { ...ref, path });
       return true;
     }, (saved) => { if (saved) screen.notify(t().exported, "success"); });
   }
 
   function copyToml() {
-    const ref = stackRef(props.stack);
-    return op.run(async () => Clipboard.writeText(await request("stack.export", ref)),
-      () => screen.notify(t().copied, "success"));
+    const ref = { ...stackRef(props.stack), previous: props.stack };
+    return op.run(async () => {
+      if (!await confirmSharing(ref, t().copyToml)) return false;
+      await Clipboard.writeText(await request("stack.export", ref));
+      return true;
+    }, (copied) => { if (copied) screen.notify(t().copied, "success"); });
   }
 
   function share() {
-    const ref = stackRef(props.stack);
+    const ref = { ...stackRef(props.stack), previous: props.stack };
     return op.run(async () => {
-      if (!await confirm(screen, t().share, t().share, t().shareDescription)) return;
+      if (!await confirmSharing(ref, t().share, t().shareDescription)) return false;
       await Clipboard.writeText(await request("stack.share_gist", ref));
       return true;
     }, (shared) => { if (shared) screen.notify(t().copied, "success"); });

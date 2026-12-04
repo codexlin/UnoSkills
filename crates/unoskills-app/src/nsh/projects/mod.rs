@@ -6,10 +6,11 @@ use anyhow::{Context, Result, anyhow, bail, ensure};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use unoskills_core::project_analysis::{RecommendationPurpose, SkillLocation};
+use unoskills_core::source::{ResolvedSource, resolve_source_ref};
 use unoskills_core::stacks::parse_stack_from_toml;
 use unoskills_core::{
     PreparedProjectConflict, PreparedProjectVersion, ProjectDeployPreview, ProjectVersionIntent,
-    Skill, StackManifest, StackSkillRef, StackSource, UnoSkillsManager,
+    Skill, SourceType, StackManifest, StackSkillRef, StackSource, UnoSkillsManager,
 };
 
 // Host requests run on multiple workers. Keep stale-preview checks and their
@@ -203,13 +204,7 @@ pub(super) fn dispatch(manager: &UnoSkillsManager, command: &str, input: Value) 
             "local": manager.list_local_stacks()?,
         })),
         "stack.community" => Ok(json!(manager.community_stacks()?)),
-        "stack.library" => Ok(json!(
-            manager
-                .list_skills()?
-                .iter()
-                .map(library_row)
-                .collect::<Vec<_>>()
-        )),
+        "stack.library" => stack_library(manager, &input),
         "stack.members" => {
             let stack = find_stack(manager, &input)?;
             let skills = manager.list_skills()?;
@@ -243,15 +238,29 @@ pub(super) fn dispatch(manager: &UnoSkillsManager, command: &str, input: Value) 
         )),
         "stack.preview_import" | "stack.import" => import_stack(manager, command, &input),
         "stack.export" => {
-            let stack = find_stack(manager, &input)?;
+            let stack = find_stack_for_sharing(manager, &input)?;
             let toml = manager.export_stack_toml(&stack)?;
             if let Some(path) = input["path"].as_str() {
                 fs::write(path, &toml).context("Could not write the stack file")?;
             }
             Ok(json!(toml))
         }
+        "stack.local_sources" => {
+            let stack = find_stack_for_sharing(manager, &input)?;
+            Ok(json!(
+                stack
+                    .skills
+                    .iter()
+                    .filter(|member| matches!(
+                        resolve_source_ref(&member.source),
+                        Ok(ResolvedSource::Local(_))
+                    ))
+                    .map(|member| &member.name)
+                    .collect::<Vec<_>>()
+            ))
+        }
         "stack.share_gist" => {
-            let stack = find_stack(manager, &input)?;
+            let stack = find_stack_for_sharing(manager, &input)?;
             Ok(json!(manager.share_stack_to_gist(&stack)?))
         }
         "stack.install" => install_stack(manager, &input),
@@ -376,6 +385,37 @@ fn library_row(skill: &Skill) -> Value {
     json!({ "id": skill.id, "name": skill.name, "slug": skill.slug, "description": skill.description })
 }
 
+fn stack_library(manager: &UnoSkillsManager, input: &Value) -> Result<Value> {
+    let skills = manager.list_skills()?;
+    let mut existing = std::collections::HashMap::<&str, Vec<usize>>::new();
+    if let Some(members) = input.get("members") {
+        let members: Vec<StackSkillRef> = serde_json::from_value(members.clone())?;
+        for (index, member) in members.iter().enumerate() {
+            if let Some(skill) = member.deployable_in(&skills) {
+                existing.entry(&skill.id).or_default().push(index);
+            }
+        }
+    }
+    let rows: Vec<_> = skills
+        .iter()
+        .map(|skill| {
+            let mut row = library_row(skill);
+            row["tags"] = json!(skill.tags);
+            row["kind"] = json!(match skill.source_type {
+                SourceType::Local | SourceType::Adopted => "local",
+                SourceType::Git | SourceType::SkillsSh => "git",
+            });
+            row["existing_indices"] = json!(
+                existing
+                    .get(skill.id.as_str())
+                    .map_or(&[][..], Vec::as_slice)
+            );
+            row
+        })
+        .collect();
+    Ok(json!(rows))
+}
+
 fn find_local_stack(manager: &UnoSkillsManager, id: &str) -> Result<StackManifest> {
     manager
         .find_local_stack(id)?
@@ -394,6 +434,17 @@ fn find_stack(manager: &UnoSkillsManager, input: &Value) -> Result<StackManifest
         .into_iter()
         .find(|stack| stack.id == id)
         .context("Stack no longer exists")
+}
+
+fn find_stack_for_sharing(manager: &UnoSkillsManager, input: &Value) -> Result<StackManifest> {
+    let stack = find_stack(manager, input)?;
+    ensure!(
+        input
+            .get("previous")
+            .is_none_or(|previous| *previous == json!(stack)),
+        "The stack changed. Reopen it before sharing"
+    );
+    Ok(stack)
 }
 
 fn create_stack(manager: &UnoSkillsManager, input: &Value) -> Result<Value> {
@@ -538,6 +589,56 @@ fn deploy(manager: &UnoSkillsManager, command: &str, input: &Value) -> Result<Va
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stack_picker_projects_library_members_and_exports_only_the_reviewed_manifest() {
+        let dir = tempfile::tempdir().unwrap();
+        let manager = UnoSkillsManager::open_at(dir.path().join("library")).unwrap();
+        let source = dir.path().join("writer");
+        fs::create_dir(&source).unwrap();
+        fs::write(
+            source.join("SKILL.md"),
+            "---\nname: Writer\ndescription: Writing review\ntags: [editing]\n---\n# Writer\n",
+        )
+        .unwrap();
+        let skill = manager.install_from_ref(source.to_str().unwrap()).unwrap();
+        let mut stack = manager
+            .create_stack_from_skills("Writing", "", "", vec![], std::slice::from_ref(&skill.id))
+            .unwrap();
+        stack.skills.push(stack.skills[0].clone());
+        stack.skills.push(StackSkillRef {
+            name: "Release notes".to_owned(),
+            source: "owner/repo@release-notes".to_owned(),
+            note: String::new(),
+        });
+        manager.save_local_stack(&stack).unwrap();
+
+        let rows = dispatch(
+            &manager,
+            "stack.library",
+            json!({ "members": stack.skills }),
+        )
+        .unwrap();
+        assert_eq!(rows.as_array().unwrap().len(), 1);
+        assert_eq!(rows[0]["id"], skill.id);
+        assert_eq!(rows[0]["kind"], "local");
+        assert_eq!(rows[0]["tags"], json!(["editing"]));
+        assert_eq!(rows[0]["existing_indices"], json!([0, 1]));
+
+        let path = dir.path().join("share.toml");
+        let review =
+            json!({ "stack_id": stack.id, "source": "Local", "previous": stack, "path": path });
+        assert_eq!(
+            dispatch(&manager, "stack.local_sources", review.clone()).unwrap(),
+            json!(["Writer", "Writer"])
+        );
+        dispatch(&manager, "stack.export", review.clone()).unwrap();
+        let exported = fs::read_to_string(&path).unwrap();
+        stack.skills[0].source = "./another-writer".to_owned();
+        manager.save_local_stack(&stack).unwrap();
+        assert!(dispatch(&manager, "stack.export", review).is_err());
+        assert_eq!(fs::read_to_string(path).unwrap(), exported);
+    }
 
     #[test]
     fn cancelling_and_evicting_project_reviews_drops_their_staging() {
