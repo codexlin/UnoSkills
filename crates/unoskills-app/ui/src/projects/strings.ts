@@ -76,10 +76,21 @@ const rows = {
   author: ["Author (GitHub handle)", "作者（GitHub 用户名）", "作成者（GitHub ユーザー名）"],
   description: ["Description / Workflow Note", "组合说明 / 搭配场景", "説明 / 活用シナリオ"],
   tags: ["Tags (comma-separated)", "标签（用逗号隔开）", "タグ（カンマ区切り）"],
-  selectSkills: ["Select Skills from Library", "选择技能", "ライブラリからスキルを選択"],
+  managedSkills: ["Skill library", "技能库", "スキルライブラリ"],
+  selectedSkills: ["Selected skills", "已选技能", "選択済みのスキル"],
   searchSkills: ["Search skills", "搜索技能", "スキルを検索"],
   noSkills: ["No matching library skills.", "技能库中没有匹配的技能。", "ライブラリに該当するスキルがありません。"],
-  keepMembers: ["Keep existing stack members", "保留现有组合成员", "既存のスキルを残す"],
+  stackDetails: ["More information", "更多信息", "詳細情報"],
+  hideStackDetails: ["Hide details", "收起更多信息", "詳細を閉じる"],
+  allSkillSources: ["All sources", "所有来源", "すべてのソース"],
+  localSkillSource: ["Local", "本机", "ローカル"],
+  emptySelection: ["Choose skills from the library.", "从技能库勾选要加入组合的技能。", "ライブラリからスキルを選んでください。"],
+  removedFromLibrary: ["Removed from library", "已从技能库移除", "ライブラリから削除済み"],
+  removeUnavailable: ["Remove unavailable skills to save.", "移除不可用的技能后即可保存。", "利用できないスキルを除くと保存できます。"],
+  removeMember: ["Remove", "移除", "外す"],
+  restoreMember: ["Restore", "恢复", "元に戻す"],
+  showSelection: ["Show selection", "展开已选", "選択を表示"],
+  hideSelection: ["Hide selection", "收起已选", "選択を閉じる"],
   delete: ["Delete stack", "删除组合", "スタックを削除"],
   deleted: ["Stack deleted", "已删除组合", "スタックを削除しました"],
   import: ["Import TOML", "导入 TOML", "TOML をインポート"],
@@ -126,9 +137,8 @@ const rows = {
   refreshDeployment: ["Refresh deployment status", "刷新部署状态", "配備状態を更新"],
   deployChanged: ["Skipped because the source or destination changed after review.", "预览后来源或目标已变更，已跳过。", "確認後に配備元または配備先が変わったため、スキップしました。"],
   targetConflict: ["The target is occupied or has changed. Its files were kept.", "目标目录已被占用或内容已变更，原文件已保留。", "配備先が使用中か、内容が変更されています。既存のファイルを保持しました。"],
-  createDescription: ["Bundle your favorite skills into a declarative TOML recipe to share via GitHub Gist or PR.", "从技能库勾选搭配，生成轻量声明式 TOML 清单，可通过 GitHub Gist 或 PR 分享。", "ライブラリからスキルを選んで TOML レシピを生成し、GitHub Gist や PR で共有できます。"],
   importDescription: ["Paste any `.unoskills-stack.toml` shared by a teammate or community author.", "粘贴团队成员或社区作者分享的 `.unoskills-stack.toml` 清单即可导入。", "共有された `.unoskills-stack.toml` を貼り付けて取り込みます。"],
-  namePlaceholder: ["e.g. Rust + GPUI Native Stack", "例如：Rust + GPUI 原生开发全家桶", "例：Rust + GPUI ネイティブ開発セット"],
+  namePlaceholder: ["e.g. Writing and publishing", "例如：写作与发布", "例：執筆と公開"],
   authorPlaceholder: ["Your GitHub username (optional)", "你的 GitHub 用户名（选填）", "GitHub ユーザー名（任意）"],
   descriptionPlaceholder: ["When and how should agents use this stack together?", "说明这套技能适合什么场景、彼此怎么配合...", "どのような場面で各スキルを組み合わせるか..."],
   noLibrarySkills: ["Install skills or add local skills to the library before creating a stack.", "先安装技能或将本机技能纳入技能库，再创建组合。", "先にスキルを導入または取り込んでからスタックを作成してください。"],
@@ -154,6 +164,24 @@ const rows = {
   versionUnavailable: ["The library version is unavailable.", "技能库版本不可用。", "ライブラリ版を利用できません。"],
   switchProject: ["Switch project", "切换项目", "プロジェクトを切り替え"],
 } as const;
+
+export function skillMatches(locale: Locale, shown: number, total: number): string {
+  return { en: `${shown} of ${total}`, "zh-CN": `匹配 ${shown} / ${total} 项`, ja: `${total} 件中 ${shown} 件` }[locale];
+}
+
+export function selectedSkillCount(locale: Locale, count: number): string {
+  return { en: `${count} selected`, "zh-CN": `已选 ${count} 项`, ja: `${count} 件選択中` }[locale];
+}
+
+export function localSkillShareNotice(locale: Locale, names: string[]): string {
+  const count = names.length;
+  const preview = names.slice(0, 4).join(", ") + (count > 4 ? ", …" : "");
+  return {
+    en: `The manifest includes local paths for ${count} ${count === 1 ? "skill" : "skills"}. Recipients need access to those paths.\n\n${preview}`,
+    "zh-CN": `清单会包含 ${count} 项技能的本机路径，接收方需要能访问这些路径。\n\n${preview}`,
+    ja: `${count} 件のスキルのローカルパスがマニフェストに含まれます。受け取る側にはこれらのパスへのアクセスが必要です。\n\n${preview}`,
+  }[locale];
+}
 
 type Copy = { [K in keyof typeof rows]: string };
 

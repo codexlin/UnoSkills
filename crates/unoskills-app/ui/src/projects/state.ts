@@ -7,11 +7,11 @@ export function load<T>(fetch: () => Promise<T> | undefined, retain = false) {
     let active = true;
     cleanup(() => { active = false; });
     const request = fetch();
+    const data = retain ? untracked(() => state().data) : undefined;
     if (!request) {
-      state.set({ pending: false });
+      state.set({ data, pending: false });
       return;
     }
-    const data = retain ? untracked(() => state().data) : undefined;
     state.set({ data, pending: true });
     void request.then(
       (data) => { if (active) state.set({ data, pending: false }); },

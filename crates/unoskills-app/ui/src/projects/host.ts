@@ -19,7 +19,11 @@ export type Stack = {
   source: StackSource;
   skills: StackMember[];
 };
+export type StackShareRef = StackRef & { previous: Stack };
 export type LibrarySkill = { id: string; name: string; slug: string; description: string | null };
+export type StackLibrarySkill = LibrarySkill & {
+  tags: string[]; kind: "local" | "git"; existing_indices: number[];
+};
 export type MemberStatus = { member: StackMember; installed: LibrarySkill | null; source_conflict: boolean };
 export type RecommendationPurpose = "react_performance" | "accessibility" | "testing" | "debugging";
 export type Recommendation = {
@@ -92,7 +96,7 @@ type Commands = {
   "project.save_recommendations": [{ project_id: string; scope_path: string; members: StackMember[] }, Stack];
   "stack.list": [null, { featured: Stack[]; local: Stack[] }];
   "stack.community": [null, Stack[]];
-  "stack.library": [null, LibrarySkill[]];
+  "stack.library": [null | { members: StackMember[] }, StackLibrarySkill[]];
   "stack.members": [StackRef, MemberStatus[]];
   "stack.create": [StackFormData, Stack];
   "stack.edit": [StackFormData & { stack_id: string; previous: Stack; remove_indices: number[] }, Stack];
@@ -100,8 +104,9 @@ type Commands = {
   "stack.read_toml": [{ path: string }, string];
   "stack.preview_import": [{ toml: string }, { stack: Stack; previous: string | null }];
   "stack.import": [{ toml: string; previous: string | null }, Stack];
-  "stack.export": [StackRef & { path?: string }, string];
-  "stack.share_gist": [StackRef, string];
+  "stack.export": [StackShareRef & { path?: string }, string];
+  "stack.local_sources": [StackShareRef, string[]];
+  "stack.share_gist": [StackShareRef, string];
   "stack.install": [StackRef, InstallResult];
   "stack.install_member": [StackRef & { member_source: string; member_name: string }, LibrarySkill];
   "stack.preview_deploy": [StackRef & ProjectScope, DeployStatus];
